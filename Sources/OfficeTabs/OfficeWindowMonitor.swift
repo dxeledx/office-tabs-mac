@@ -63,17 +63,8 @@ final class OfficeWindowMonitor {
     private struct ScanResult {
         let state: OfficeState
         let serverSnapshots: [pid_t: ServerSnapshot]
-        let titlebarHints: [String: TitlebarHint]
-    }
-    private struct TitlebarHint {
-        let width: CGFloat
-        let title: String
-        let regions: [CGRect]
-        let timestamp: TimeInterval
     }
     private var serverSnapshots: [pid_t: ServerSnapshot] = [:]
-    private var titlebarHints: [String: TitlebarHint] = [:]
-    private var metadataTitlebarHints: [String: TitlebarHint] = [:]
     private struct GeometryTarget {
         let documentID: String
         let processID: pid_t
@@ -215,7 +206,6 @@ final class OfficeWindowMonitor {
         geometryFrames.removeAll()
         clearDragVisual()
         serverSnapshots.removeAll()
-        titlebarHints.removeAll()
         lastFocusedSample = nil
         if interactionDown { onInteractionChange?(false) }
         interactionDown = false
@@ -275,7 +265,6 @@ final class OfficeWindowMonitor {
                 }
                 // 低频扫描完成时，保留采样线程已读到的更新位置，防止标签栏向旧位置回跳。
                 let liveIDs = Set(published.documents.map(\.id))
-                self.titlebarHints = result.titlebarHints.filter { liveIDs.contains($0.key) }
                 self.geometryFrames = self.geometryFrames.filter { liveIDs.contains($0.key) }
                 published.documents = published.documents.map { document in
                     guard let latest = self.geometryFrames[document.id], latest.timestamp >= document.geometryTimestamp else { return document }
@@ -435,12 +424,9 @@ final class OfficeWindowMonitor {
             onFocusedDocumentChange?(document.id)
         }
         let frame = provisional?.target.windowID == windowID ? provisional!.frame : (geometryFrames[document.id]?.frame ?? document.frame)
-        let hint = titlebarHints[document.id]
-        let trusted = hint.map { abs($0.width - frame.width) <= 1 && TitlebarDragRegions.contains(cursor: point, windowFrame: frame, regions: $0.regions) } ?? false
-        if let model = CursorDragModel(frame: frame, cursor: point, allowsImmediateTracking: trusted) {
+        if let model = CursorDragModel(frame: frame, cursor: point) {
             cursorDrag = CursorDrag(target: target, generation: pointerGeneration, model: model)
         }
-        geometryLogger.notice("drag titlebar: trusted \(trusted), regions \(hint?.regions.count ?? 0)")
         needsDragSizeValidation = false
         nextValidationAt = 0
     }
@@ -457,11 +443,8 @@ final class OfficeWindowMonitor {
     }
 
     private func paintCursorFrame() {
-        guard interactionDown, var drag = cursorDrag, let pointer = latestPointer else { return }
-        drag.model.advance(cursor: pointer)
-        cursorDrag = drag
-        guard
-              let frame = drag.model.predictedFrame(cursor: pointer), frame != lastPaintedFrame else { return }
+        guard interactionDown, let drag = cursorDrag, let pointer = latestPointer else { return }
+        guard let frame = drag.model.predictedFrame(cursor: pointer), frame != lastPaintedFrame else { return }
         lastPaintedFrame = frame
         samplingStats?.paintedFrames += 1
         onDragFrame?(drag.target.documentID, frame)
@@ -984,14 +967,6 @@ final class OfficeWindowMonitor {
                     continue
                 }
                 nextIdentities.append(Identity(id: document.id, element: window))
-                let hint = metadataTitlebarHints[document.id]
-                let needsHint = hint == nil || abs((hint?.width ?? 0) - document.frame.width) > 1 ||
-                    hint?.title != document.title || ProcessInfo.processInfo.systemUptime - (hint?.timestamp ?? 0) > 30
-                if needsHint, !pointerIsDown() {
-                    let sampledAt = ProcessInfo.processInfo.systemUptime
-                    metadataTitlebarHints[document.id] = TitlebarHint(width: document.frame.width, title: document.title,
-                        regions: TitlebarDragRegions.capture(window: window, frame: document.frame), timestamp: sampledAt)
-                }
                 appDocuments.append(document)
                 if app.processID == frontmostPID, let focused = focused, CFEqual(focused, window) {
                     activeDocumentID = document.id
@@ -1010,15 +985,13 @@ final class OfficeWindowMonitor {
             updateObservation(for: app.processID, application: application, documents: appDocuments)
         }
         let liveIDs = Set(allDocuments.map(\.id))
-        metadataTitlebarHints = metadataTitlebarHints.filter { liveIDs.contains($0.key) }
         documentOrder.removeAll { !liveIDs.contains($0) }
         for document in allDocuments where !documentOrder.contains(document.id) { documentOrder.append(document.id) }
         let positions = Dictionary(uniqueKeysWithValues: documentOrder.enumerated().map { ($0.element, $0.offset) })
         allDocuments.sort { (positions[$0.id] ?? 0) < (positions[$1.id] ?? 0) }
         return ScanResult(state: OfficeState(documents: allDocuments, frontmostBundleID: frontmostBundleID,
                                             activeDocumentID: activeDocumentID, hasModalWindow: hasModalWindow,
-                                            accessibilityGranted: true), serverSnapshots: serverSnapshots,
-                          titlebarHints: metadataTitlebarHints)
+                                            accessibilityGranted: true), serverSnapshots: serverSnapshots)
     }
 
     private func pointerIsDown() -> Bool {

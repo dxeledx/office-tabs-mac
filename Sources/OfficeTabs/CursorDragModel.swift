@@ -6,25 +6,15 @@ import CoreGraphics
 struct CursorDragModel {
     private let anchorFrame: CGRect
     private let anchorCursor: CGPoint
-    private let allowsImmediateTracking: Bool
     private(set) var isConfirmed = false
     private(set) var isValid = true
 
-    init?(frame: CGRect, cursor: CGPoint, allowsImmediateTracking: Bool = false) {
+    init?(frame: CGRect, cursor: CGPoint) {
         guard Self.valid(frame), Self.valid(cursor),
               cursor.x >= frame.minX + 12, cursor.x <= frame.maxX - 12,
               cursor.y >= frame.minY + 6, cursor.y <= frame.minY + 38 else { return nil }
         anchorFrame = frame
         anchorCursor = cursor
-        self.allowsImmediateTracking = allowsImmediateTracking
-    }
-
-    mutating func advance(cursor: CGPoint) {
-        guard isValid else { return }
-        guard Self.valid(cursor) else { invalidate(); return }
-        // 只有预先排除按钮等交互控件的标题栏空白区，才允许鼠标跨过拖动阈值后立即跟随。
-        guard allowsImmediateTracking else { return }
-        if hypot(cursor.x - anchorCursor.x, cursor.y - anchorCursor.y) >= 4 { isConfirmed = true }
     }
 
     mutating func observe(frame: CGRect, requestCursor: CGPoint, currentCursor: CGPoint) {
@@ -47,6 +37,9 @@ struct CursorDragModel {
             return
         }
 
+        // Word 顶部的控件也会收到拖动。窗口尚未平移时，即使鼠标已移动很远也继续等真实位移。
+        let movedWindow = hypot(frame.minX - anchorFrame.minX, frame.minY - anchorFrame.minY) > 2
+        if !isConfirmed && !movedWindow { return }
         let firstFrame = translated(to: CGPoint(x: cursorRange.minX, y: cursorRange.minY))
         let lastFrame = translated(to: CGPoint(x: cursorRange.maxX, y: cursorRange.maxY))
         guard Self.valid(firstFrame), Self.valid(lastFrame) else {
@@ -62,7 +55,6 @@ struct CursorDragModel {
             return
         }
 
-        let movedWindow = hypot(frame.minX - anchorFrame.minX, frame.minY - anchorFrame.minY) > 2
         let cursorDX = max(abs(cursorRange.minX - anchorCursor.x), abs(cursorRange.maxX - anchorCursor.x))
         let cursorDY = max(abs(cursorRange.minY - anchorCursor.y), abs(cursorRange.maxY - anchorCursor.y))
         let movedCursor = hypot(cursorDX, cursorDY) > 2

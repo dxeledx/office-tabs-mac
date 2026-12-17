@@ -15,9 +15,8 @@ struct CursorDragModelTests {
             ("noMovementDoesNotConfirm", suite.noMovementDoesNotConfirm),
             ("cursorMovementAloneDoesNotConfirm", suite.cursorMovementAloneDoesNotConfirm),
             ("tinyRoundingJitterDoesNotConfirm", suite.tinyRoundingJitterDoesNotConfirm),
-            ("trustedTitlebarPaintsBeforeAnyWindowSample", suite.trustedTitlebarPaintsBeforeAnyWindowSample),
-            ("untrustedCursorAdvancesRemainUnconfirmed", suite.untrustedCursorAdvancesRemainUnconfirmed),
-            ("trustedTrackingPreservesRegionAndInvalidationGuards", suite.trustedTrackingPreservesRegionAndInvalidationGuards),
+            ("stationaryWordNeverMovesBar", suite.stationaryWordNeverMovesBar),
+            ("delayedWindowCanStartTracking", suite.delayedWindowCanStartTracking),
             ("actualTranslationEnablesPrediction", suite.actualTranslationEnablesPrediction),
             ("displayFramesContinueWithoutNewWindowSamples", suite.displayFramesContinueWithoutNewWindowSamples),
             ("lateValidationDoesNotRollBackPrediction", suite.lateValidationDoesNotRollBackPrediction),
@@ -44,10 +43,8 @@ struct CursorDragModelTests {
         print("\(cases.count) cursor drag prediction regression tests passed.")
     }
 
-    private func makeModel(frame rect: CGRect? = nil, cursor point: CGPoint? = nil,
-                           allowsImmediateTracking: Bool = false) throws -> CursorDragModel {
-        guard let model = CursorDragModel(frame: rect ?? frame, cursor: point ?? cursor,
-                                          allowsImmediateTracking: allowsImmediateTracking) else {
+    private func makeModel(frame rect: CGRect? = nil, cursor point: CGPoint? = nil) throws -> CursorDragModel {
+        guard let model = CursorDragModel(frame: rect ?? frame, cursor: point ?? cursor) else {
             throw RegressionFailure(description: "Valid titlebar fixture was rejected")
         }
         return model
@@ -105,53 +102,23 @@ struct CursorDragModelTests {
         try expectFrame(model.predictedFrame(cursor: cursor.offsetBy(dx: 20, dy: 20)), nil)
     }
 
-    func trustedTitlebarPaintsBeforeAnyWindowSample() throws {
-        var model = try makeModel(allowsImmediateTracking: true)
-        model.advance(cursor: cursor.offsetBy(dx: 3, dy: 0))
-        try require(model.isValid && !model.isConfirmed)
-        try expectFrame(model.predictedFrame(cursor: cursor.offsetBy(dx: 3, dy: 0)), nil)
-        // 已确认的标题栏空白区从阈值开始逐帧显示，整个序列不等待首次窗口查询。
-        for tick in 0..<30 {
-            let dx = CGFloat(4 + tick * 7)
-            let dy = CGFloat(tick * 3)
-            let current = cursor.offsetBy(dx: dx, dy: dy)
-            model.advance(cursor: current)
-            try require(model.isValid && model.isConfirmed)
-            try expectFrame(model.predictedFrame(cursor: current), frame.offsetBy(dx: dx, dy: dy))
-        }
-    }
-
-    func untrustedCursorAdvancesRemainUnconfirmed() throws {
+    func stationaryWordNeverMovesBar() throws {
         var model = try makeModel()
-        for tick in 1...30 {
-            let current = cursor.offsetBy(dx: CGFloat(tick * 12), dy: CGFloat(tick * 7))
-            model.advance(cursor: current)
+        for tick in 1...59 {
+            let point = cursor.offsetBy(dx: CGFloat(tick * 5), dy: CGFloat(tick))
+            model.observe(frame: frame, requestCursor: point, currentCursor: point)
             try require(model.isValid && !model.isConfirmed)
-            try expectFrame(model.predictedFrame(cursor: current), nil)
+            try expectFrame(model.predictedFrame(cursor: point), nil)
         }
     }
 
-    func trustedTrackingPreservesRegionAndInvalidationGuards() throws {
-        let excluded = [CGPoint(x: frame.midX, y: frame.midY),
-                        CGPoint(x: frame.minX + 4, y: frame.minY + 20),
-                        CGPoint(x: frame.maxX - 4, y: frame.minY + 20),
-                        CGPoint(x: frame.midX, y: frame.minY + 2)]
-        for point in excluded {
-            try require(CursorDragModel(frame: frame, cursor: point, allowsImmediateTracking: true) == nil)
-        }
-        var model = try makeModel(allowsImmediateTracking: true)
-        model.advance(cursor: cursor.offsetBy(dx: 4, dy: 0))
-        try require(model.isConfirmed)
-        var resized = frame.offsetBy(dx: 20, dy: 10)
-        resized.size.width += 80
-        model.observe(frame: resized, requestCursor: cursor.offsetBy(dx: 20, dy: 10),
-                      currentCursor: cursor.offsetBy(dx: 20, dy: 10))
-        for tick in 1...30 {
-            let current = cursor.offsetBy(dx: CGFloat(tick * 12), dy: CGFloat(tick * 7))
-            model.advance(cursor: current)
-            try require(!model.isValid && !model.isConfirmed)
-            try expectFrame(model.predictedFrame(cursor: current), nil)
-        }
+    func delayedWindowCanStartTracking() throws {
+        var model = try makeModel()
+        let point = cursor.offsetBy(dx: 72, dy: 30)
+        model.observe(frame: frame, requestCursor: point, currentCursor: point)
+        try expectFrame(model.predictedFrame(cursor: point), nil)
+        model.observe(frame: frame.offsetBy(dx: 72, dy: 30), requestCursor: point, currentCursor: point)
+        try expectFrame(model.predictedFrame(cursor: point), frame.offsetBy(dx: 72, dy: 30))
     }
 
     func actualTranslationEnablesPrediction() throws {

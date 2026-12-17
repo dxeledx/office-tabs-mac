@@ -153,7 +153,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
-        panel.isMovableByWindowBackground = true
+        panel.isMovableByWindowBackground = !followsWindow
+        panel.isMovable = !followsWindow
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.isReleasedWhenClosed = false
         bar = TabBarView(frame: NSRect(x: 0, y: 0, width: 900, height: 44))
@@ -252,6 +253,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateBar() {
+        // 跟随模式下只允许程序布局面板，防止背景拖动把标签栏与文档分离。
+        if panel.isMovable == followsWindow {
+            panel.isMovableByWindowBackground = !followsWindow
+            panel.isMovable = !followsWindow
+        }
         if panel.isVisible, !followsWindow {
             defaults.set(panel.frame.minX, forKey: "manualX")
             defaults.set(panel.frame.minY, forKey: "manualY")
@@ -496,7 +502,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func showAbout() {
         let alert = NSAlert()
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.2"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.3"
         alert.messageText = "Office Tabs \(version)"
         alert.informativeText = "为 Word、Excel 和 PowerPoint 提供文档标签切换。\n\n本机运行 · Swift / AppKit · MIT 许可\n通过 macOS 辅助功能读取窗口标题、路径和状态。"
         alert.addButton(withTitle: "好")
